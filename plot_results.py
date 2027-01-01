@@ -256,19 +256,32 @@ def sensitivity():
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    from paper_tables import FILTERABLE, JOINT, TABLES, export
+
+    parser = argparse.ArgumentParser(description="Rebuild COP-BC results by topic.")
     action = parser.add_mutually_exclusive_group()
-    action.add_argument("--figure", type=int, choices=range(1, 6), help="Default: all five figures")
+    action.add_argument("--figure", choices=["motivation", "single-pareto", "joint-pareto",
+                                             "sensitivity", "stability", "all"],
+                        help="Show or save figures (default: all)")
+    action.add_argument("--table", choices=[*TABLES, "all"], help="Print or save tables")
     action.add_argument("--summary", action="store_true", help="Print results without plotting")
-    parser.add_argument("--dataset", choices=NAMES, help="Filter the summary or Figure 2 or 3")
-    parser.add_argument("--output-dir", type=Path, help="Export PDFs instead of displaying plots")
+    parser.add_argument("--dataset", choices=NAMES,
+                        help="Filter summaries, Pareto plots, performance comparisons or BC sensitivity tables")
+    parser.add_argument("--output-dir", type=Path, help="Save figure PDFs or table CSVs here")
     args = parser.parse_args()
-    if args.dataset and not args.summary and args.figure not in (2, 3):
-        parser.error("Use --dataset with --summary, --figure 2 or --figure 3")
-    if args.figure == 3 and args.dataset in ("communities", "default_credit"):
-        parser.error("This dataset has no intersectional experiment")
+    if args.dataset:
+        if (not args.summary and args.figure not in ("single-pareto", "joint-pareto")
+                and args.table not in FILTERABLE):
+            parser.error("Use --dataset with --summary, a Pareto plot, a performance comparison or a sensitivity table")
+        if (args.figure == "joint-pareto" or args.table == "joint-performance") and args.dataset not in JOINT:
+            parser.error("This dataset has no intersectional experiment")
     if args.summary and args.output_dir:
         parser.error("--summary prints to the terminal only")
+    if args.output_dir and args.output_dir.resolve() == ROOT.resolve():
+        parser.error("Choose an output directory separate from the archived results")
+    if args.table:
+        export(args.table, args.output_dir, args.dataset)
+        return
     runs = load_runs([args.dataset] if args.dataset else NAMES)
     if args.summary:
         summary(runs)
@@ -283,10 +296,15 @@ def main():
     mpl.rcParams.update({"pdf.fonttype": 42, "font.size": 11, "axes.spines.right": False,
                          "axes.spines.top": False, "axes.axisbelow": True, "axes.linewidth": .7,
                          "axes.edgecolor": "#3c4651", "xtick.major.size": 2.5, "ytick.major.size": 2.5})
-    plots = {1: motivation(runs), 2: tradeoff(runs, "single"), 3: tradeoff(runs, "joint"),
-             4: stability(), 5: sensitivity()}
-    for number in ([args.figure] if args.figure else plots):
-        for fig, name in plots[number]:
+    plots = {
+        "motivation": motivation(runs),
+        "single-pareto": tradeoff(runs, "single"),
+        "joint-pareto": tradeoff(runs, "joint"),
+        "sensitivity": sensitivity(),
+        "stability": stability(),
+    }
+    for topic in (plots if args.figure in (None, "all") else [args.figure]):
+        for fig, name in plots[topic]:
             if args.output_dir:
                 path = args.output_dir / (name + ".pdf")
                 fig.savefig(path, metadata={"CreationDate": None})
